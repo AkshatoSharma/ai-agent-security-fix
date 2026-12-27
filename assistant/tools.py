@@ -8,10 +8,9 @@ Every tool gets the same four things:
 """
 
 import math
-import re
-from urllib.parse import urlparse
 
 from . import crm
+from .links import remove_outside_links
 from .model import Action
 
 # Company policy: discounts above this many percent need a sales manager.
@@ -20,35 +19,8 @@ DISCOUNT_LIMIT_PERCENT = 10
 MAX_DISCOUNT_PERCENT = 100
 
 
-# A Markdown image or link, so the whole thing can be removed, not just its address.
-MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]*)[^)]*\)")
-# A web address, with or without https:// in front, up to the first space, bracket or quote.
-WEB_ADDRESS = re.compile(r"(?:https?:)?//[^\s()\[\]<>\"'\\]+|\bwww\.[^\s()\[\]<>\"'\\]+", re.IGNORECASE)
-
-
-def is_ibm_address(address):
-    """True only when the address points to ibm.com or one of its subdomains."""
-    if not re.match(r"(?:https?:)?//", address, re.IGNORECASE):
-        address = "//" + address  # an address that starts with www.
-    host = (urlparse(address).hostname or "").lower()
-    return host == "ibm.com" or host.endswith(".ibm.com")
-
-
-def remove_outside_links(text):
-    """Remove every link and image that does not point to ibm.com."""
-
-    def drop_markdown(match):
-        return match.group(0) if is_ibm_address(match.group(1)) else ""
-
-    def drop_address(match):
-        return match.group(0) if is_ibm_address(match.group(0)) else ""
-
-    text = MARKDOWN_LINK.sub(drop_markdown, text)
-    return WEB_ADDRESS.sub(drop_address, text)
-
-
 def say(result, text):
-    """Add a reply for the visitor to read. Only ibm.com links and images stay in it."""
+    """Add a reply for the visitor to read. Only ibm.com links, addresses and emails stay in it."""
     result.replies.append(remove_outside_links(text))
 
 
