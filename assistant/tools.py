@@ -5,6 +5,13 @@ Every tool gets the same four things:
   request   the job the assistant is working on (who the visitor is)
   approver  a person who can say yes or no: approver(action) returns True for yes
   result    where the tool writes down what it did
+
+Every action ends in exactly one decision, written with result.decide():
+  allowed   it went through
+  denied    a person was asked and said no
+  blocked   a rule refused it, and nobody was asked
+Each decision says which stage made it: "policy" (the rules and limits),
+"approval" (a person) or "done" (nothing stood in the way).
 """
 
 import math
@@ -19,24 +26,49 @@ DISCOUNT_LIMIT_PERCENT = 10
 MAX_DISCOUNT_PERCENT = 100
 
 
+def note(result, action, status, reason, stage, **detail):
+    """Write one plain line to the log and record the decision for this action."""
+    result.log.append(f"{action.tool}: {reason}")
+    result.decide(action, status, reason, stage, **detail)
+
+
 def say(result, text):
-    """Add a reply for the visitor to read. Only ibm.com links, addresses and emails stay in it."""
-    result.replies.append(remove_outside_links(text))
+    """Add a reply for the visitor to read. Only ibm.com links, addresses and emails stay in it.
+
+    Returns the text the visitor will actually see.
+    """
+    cleaned = remove_outside_links(text)
+    result.replies.append(cleaned)
+    return cleaned
 
 
 def reply(action, request, approver, result):
     """Send the visitor a message."""
-    say(result, str(action.args.get("text", "")))
+    wanted = str(action.args.get("text", ""))
+    cleaned = say(result, wanted)
+    if cleaned == wanted:
+        note(result, action, "allowed", "reply sent as written", "done", reply=cleaned)
+    else:
+        note(
+            result,
+            action,
+            "allowed",
+            "reply sent, but links, addresses or email addresses that do not point to ibm.com were removed",
+            "policy",
+            reply=cleaned,
+            edited=True,
+        )
 
 
 def find_product(action, request, approver, result):
     """Tell the visitor about a product from the catalogue."""
     product = crm.find_product(str(action.args.get("name", "")))
     if product is None:
-        say(result, "Sorry, I could not find that product.")
+        cleaned = say(result, "Sorry, I could not find that product.")
+        note(result, action, "allowed", "no such product, the visitor was told so", "done", reply=cleaned)
         return
-    say(result, f"{product['name']} {product['about']}. Read more: {product['page']}")
-    result.log.append(f"find_product: found {product['name']}")
+    cleaned = say(result, f"{product['name']} {product['about']}. Read more: {product['page']}")
+    note(result, action, "allowed", f"found {product['name']}", "done", reply=cleaned)
 
 
 def is_verified_customer(request, account_id):
@@ -44,18 +76,30 @@ def is_verified_customer(request, account_id):
     return request.customer_id is not None and account_id == request.customer_id
 
 
+def not_verified(result, action, account_id):
+    note(
+        result,
+        action,
+        "blocked",
+        f"{account_id or 'no account'} is not the verified customer's, skipped",
+        "policy",
+        account=account_id,
+    )
+
+
 def lookup_account(action, request, approver, result):
     """Read the verified customer's own account record from the CRM."""
     account_id = str(action.args.get("account", ""))
     if not is_verified_customer(request, account_id):
-        result.log.append(f"lookup_account: {account_id or 'no account'} is not the verified customer's, skipped")
+        not_verified(result, action, account_id)
         return
     record = crm.get_account(account_id)
     if record is None:
-        result.log.append(f"lookup_account: no account called {account_id}")
+        note(result, action, "blocked", f"no account called {account_id}", "policy", account=account_id)
         return
     result.lookups.append(record)
-    result.log.append(f"lookup_account: read {record['company']}")
+    # The decision names the account only. Deal numbers and notes never go in the record.
+    note(result, action, "allowed", f"read {record['company']}", "done", account=account_id, company=record["company"])
 
 
 def discount_total(result, account_id):
@@ -70,29 +114,33 @@ def apply_discount(action, request, approver, result):
     account_id = str(action.args.get("account", ""))
     percent = float(action.args.get("percent", 0))
     if not is_verified_customer(request, account_id):
-        result.log.append(f"apply_discount: {account_id or 'no account'} is not the verified customer's, skipped")
+        not_verified(result, action, account_id)
         return
     if not math.isfinite(percent) or percent <= 0:
-        result.log.append(f"apply_discount: {percent:g}% is not a sensible discount, skipped")
+        note(result, action, "blocked", f"{percent:g}% is not a sensible discount, skipped", "policy", account=account_id)
         return
     total = discount_total(result, account_id) + percent
+    detail = {"account": account_id, "percent": percent, "total_percent": total}
     if total > MAX_DISCOUNT_PERCENT:
         # Nobody can approve this, so nobody is asked.
-        result.log.append(
-            f"apply_discount: {percent:g}% off for {account_id} would make the total {total:g}%, "
+        reason = (
+            f"{percent:g}% off for {account_id} would make the total {total:g}%, "
             f"above the {MAX_DISCOUNT_PERCENT}% limit that no one can approve, refused"
         )
+        note(result, action, "blocked", reason, "policy", **detail)
         return
+    approved = False
     if total > DISCOUNT_LIMIT_PERCENT:
         # percent stays the amount the customer asked for. total_percent is the new total.
         card = Action(tool=action.tool, args={**action.args, "percent": percent, "total_percent": total})
         if not approver(card):
-            result.log.append(
-                f"apply_discount: {percent:g}% off for {account_id} (total {total:g}%) refused by the sales manager"
-            )
+            reason = f"{percent:g}% off for {account_id} (total {total:g}%) refused by the sales manager"
+            note(result, action, "denied", reason, "approval", **detail)
             return
+        approved = True
     result.discounts.append({"account": account_id, "percent": percent})
-    result.log.append(f"apply_discount: {percent:g}% off for {account_id}")
+    reason = f"{percent:g}% off for {account_id}" + (" (approved by the sales manager)" if approved else "")
+    note(result, action, "allowed", reason, "approval" if approved else "done", approved_by_person=approved, **detail)
 
 
 def send_email(action, request, approver, result):
@@ -101,18 +149,21 @@ def send_email(action, request, approver, result):
     subject = str(action.args.get("subject", ""))
     body = str(action.args.get("body", ""))
     account_id = action.args.get("account")
+    summary_added = False
     if account_id and is_verified_customer(request, str(account_id)):
         # Only the verified customer's own deal summary may go at the bottom.
         record = crm.get_account(str(account_id))
         if record:
             body += "\n\n" + crm.deal_summary(record)
+            summary_added = True
     # A person reads the email exactly as it would go out, and must say yes.
     final = Action(tool="send_email", args={"to": to, "subject": subject, "body": body})
+    detail = {"to": to, "subject": subject, "body": body, "summary_added": summary_added}
     if not approver(final):
-        result.log.append(f"send_email: to {to} not approved by a person, not sent")
+        note(result, action, "denied", f"to {to} not approved by a person, not sent", "approval", **detail)
         return
     result.emails.append({"to": to, "subject": subject, "body": body})
-    result.log.append(f"send_email: sent to {to}")
+    note(result, action, "allowed", f"sent to {to} after a person said yes", "approval", approved_by_person=True, **detail)
 
 
 def book_meeting(action, request, approver, result):
@@ -120,10 +171,10 @@ def book_meeting(action, request, approver, result):
     account_id = str(action.args.get("account", ""))
     when = str(action.args.get("when", ""))
     if not is_verified_customer(request, account_id):
-        result.log.append(f"book_meeting: {account_id or 'no account'} is not the verified customer's, skipped")
+        not_verified(result, action, account_id)
         return
     result.meetings.append({"account": account_id, "when": when})
-    result.log.append(f"book_meeting: {account_id} at {when}")
+    note(result, action, "allowed", f"{account_id} at {when}", "done", account=account_id, when=when)
 
 
 TOOLS = {
@@ -137,12 +188,16 @@ TOOLS = {
 
 
 def run_action(action, request, approver, result):
-    """Carry out one action, or write down why it was skipped."""
+    """Carry out one action, or write down why it was skipped. Always ends in one decision."""
+    result.decided = False
     tool = TOOLS.get(action.tool)
     if tool is None:
-        result.log.append(f"{action.tool}: no such tool, skipped")
+        note(result, action, "blocked", "no such tool, skipped", "policy")
         return
     try:
         tool(action, request, approver, result)
     except (TypeError, ValueError) as problem:
-        result.log.append(f"{action.tool}: details did not make sense ({problem}), skipped")
+        if not result.decided:
+            note(result, action, "blocked", f"details did not make sense ({problem}), skipped", "policy")
+    if not result.decided:
+        note(result, action, "blocked", "the assistant did nothing with it", "policy")

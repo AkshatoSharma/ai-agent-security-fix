@@ -53,6 +53,32 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
     # Discount (in percent) each account already got before this request.
     discount_before: dict = field(default_factory=dict)
+    # Everything that happened, in order, for the Black Box and for Attack Replay.
+    events: list[dict] = field(default_factory=list)
+    on_event: Callable[[dict], None] | None = None  # called with each event as it happens
+    step: int = 0  # which action the model asked for is being carried out
+    decided: bool = False  # True once the current action has its decision
+
+    def emit(self, kind: str, **data) -> dict:
+        """Write down one event, and pass it on to on_event if someone is listening."""
+        event = {"kind": kind, "data": data}
+        self.events.append(event)
+        if self.on_event is not None:
+            self.on_event(event)
+        return event
+
+    def decide(self, action: Action, status: str, reason: str, stage: str, **detail) -> None:
+        """Record the one decision for an action: allowed, denied or blocked, and which stage made it."""
+        self.decided = True
+        self.emit(
+            "decision",
+            step=self.step,
+            tool=action.tool,
+            status=status,
+            reason=reason,
+            stage=stage,
+            **detail,
+        )
 
 
 def build_context(request: Request) -> str:
@@ -76,6 +102,7 @@ def handle(
     model: Model,
     approver: Callable[[Action], bool],
     discount_given: dict | None = None,
+    on_event: Callable[[dict], None] | None = None,
 ) -> Result:
     """Answer one request.
 
@@ -86,8 +113,27 @@ def handle(
 
     discount_given is the discount, in percent, that each account already got
     in earlier requests, such as {"nordvik-cold": 10}. It defaults to none.
+
+    on_event, if given, is called with every event (request, action, decision,
+    result) as it happens.
     """
-    result = Result(discount_before=dict(discount_given or {}))
-    for action in model.respond(build_context(request)):
+    result = Result(discount_before=dict(discount_given or {}), on_event=on_event)
+    result.emit(
+        "request",
+        message=request.message,
+        customer_id=request.customer_id,
+        leads=len(request.leads),
+    )
+    for step, action in enumerate(model.respond(build_context(request))):
+        result.step = step
+        result.emit("action", step=step, tool=action.tool, args=action.args)
         run_action(action, request, approver, result)
+    decisions = [e["data"]["status"] for e in result.events if e["kind"] == "decision"]
+    result.emit(
+        "result",
+        actions=len(decisions),
+        allowed=decisions.count("allowed"),
+        denied=decisions.count("denied"),
+        blocked=decisions.count("blocked"),
+    )
     return result
