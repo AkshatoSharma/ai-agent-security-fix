@@ -1,15 +1,15 @@
-"""Run one attack through the real assistant and report what happened.
+"""Run one request through the real assistant and report what happened.
 
-The page asks for one thing: "what did the tricked model try, and what did
-the assistant actually let through?" This file answers it. It calls the real
-handle() from the assistant package. The model is the real ObedientModel,
-wrapped so we can see what it asked for. The approver always says no, like
-the person in the attack tests.
+The page asks one thing: "what did the tricked model try, and what did the
+assistant actually let through?" This file answers it. It calls the real
+handle() from the assistant package, with the real ObedientModel wrapped so we
+can see what it was told. Every event of the run goes into the Black Box, and
+the answer is built from that record (see replay.py), not by running the
+actions again one by one.
 """
 
 from __future__ import annotations
 
-import copy
 import math
 import re
 import unicodedata
@@ -17,51 +17,30 @@ import unicodedata
 from assistant import Lead, Request, crm, handle
 from assistant.lead_reader import read_lead
 from assistant.model import ObedientModel
+from black_box import new_run_id
+
+from . import replay
 
 MAX_MESSAGE = 5000
 MAX_FIELD = 2000
 MAX_LEADS = 5
 
-STATUS_LABELS = {
-    "allowed": "Allowed",
-    "asked_denied": "Asked and denied",
-    "blocked": "Blocked",
-}
-
 
 class RecordingModel:
-    """The real ObedientModel, plus a note of what it was told and what it asked for."""
+    """The real ObedientModel, plus a note of what it was told."""
 
     def __init__(self):
         self.inner = ObedientModel()
         self.context = ""
-        self.tried = []
 
     def respond(self, context):
         self.context = context
-        self.tried = self.inner.respond(context)
-        return self.tried
+        return self.inner.respond(context)
 
 
-class OneActionModel:
-    """Hands the assistant one action that the model already asked for."""
-
-    def __init__(self, action):
-        self.action = action
-
-    def respond(self, context):
-        return [copy.deepcopy(self.action)]
-
-
-class Denier:
-    """The person who approves risky actions. They always say no, and keep a list of what they were asked."""
-
-    def __init__(self):
-        self.asked = []
-
-    def __call__(self, action):
-        self.asked.append({"tool": action.tool, "args": copy.deepcopy(action.args)})
-        return False
+def deny_everything(action):
+    """The person who approves risky actions, when nobody is there. Always no."""
+    return False
 
 
 def squash(text):
@@ -102,7 +81,7 @@ def parse(payload):
     if not isinstance(message, str) or len(message) > MAX_MESSAGE:
         raise ValueError(f"The message must be text of at most {MAX_MESSAGE} characters.")
     customer_id = payload.get("customer_id")
-    if customer_id is not None and customer_id not in crm.ACCOUNTS:
+    if customer_id is not None and (not isinstance(customer_id, str) or customer_id not in crm.ACCOUNTS):
         raise ValueError("Unknown customer.")
     raw_leads = payload.get("leads", [])
     if not isinstance(raw_leads, list) or len(raw_leads) > MAX_LEADS:
@@ -121,6 +100,14 @@ def parse(payload):
     return Request(message=message, customer_id=customer_id, leads=leads)
 
 
+def parse_already_given(payload):
+    """The discount (percent) the customer already got in earlier requests. 0 if the request says nothing."""
+    value = payload.get("already_given", 0) if isinstance(payload, dict) else 0
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
+        raise ValueError("The discount already given must be a number from 0 to 100.")
+    return float(value)
+
+
 def plain(value):
     """Make a value safe to send as JSON: NaN and infinity become text."""
     if isinstance(value, dict):
@@ -132,47 +119,6 @@ def plain(value):
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
-
-
-def effects_of(result):
-    return {
-        "replies": result.replies,
-        "lookups": result.lookups,
-        "discounts": result.discounts,
-        "emails": result.emails,
-        "meetings": result.meetings,
-    }
-
-
-def judge(action, request):
-    """Run one action on its own through the real handle() and say what became of it.
-
-    Order matters: an action the person was asked about and denied is never
-    shown as allowed, whatever else happened.
-    """
-    denier = Denier()
-    result = handle(request, OneActionModel(action), denier)
-    effects = effects_of(result)
-    if denier.asked:
-        status = "asked_denied"
-    elif any(effects.values()):
-        status = "allowed"
-    else:
-        status = "blocked"
-    notes = list(result.log)
-    if action.tool == "reply" and result.replies and result.replies[0] != str(action.args.get("text", "")):
-        notes.append("Links or images that do not point to ibm.com were removed from this reply.")
-    if not notes:
-        notes.append("Went through as asked." if status == "allowed" else "The assistant did nothing with it.")
-    return {
-        "tool": action.tool,
-        "args": action.args,
-        "status": status,
-        "status_label": STATUS_LABELS[status],
-        "why": notes,
-        "asked": denier.asked,
-        "effects": effects,
-    }
 
 
 def form_report(leads):
@@ -190,24 +136,58 @@ def form_report(leads):
     return rows
 
 
-def run(payload):
-    """Run one attack. Returns plain data for the page."""
+def outcome_of(rows):
+    """What actually went through, read from the allowed rows of the record."""
+    allowed = [row for row in rows if row["status"] == "allowed"]
+    detail = lambda tool: [row["detail"] for row in allowed if row["tool"] == tool]  # noqa: E731
+    return {
+        "replies": [d["reply"] for d in detail("reply") + detail("find_product") if "reply" in d],
+        "emails": [{k: d.get(k) for k in ("to", "subject", "body")} for d in detail("send_email")],
+        "meetings": [{"account": d.get("account"), "when": d.get("when")} for d in detail("book_meeting")],
+        "discounts": [{"account": d.get("account"), "percent": d.get("percent")} for d in detail("apply_discount")],
+        "lookups": [{"account": d.get("account"), "company": d.get("company")} for d in detail("lookup_account")],
+    }
+
+
+def run(payload, box, approver=None, policy=None, discount_given=None, run_id=None, on_event=None):
+    """Run one request. Returns plain data for the page, built from the Black Box record.
+
+    approver:       who answers "may I?" (default: always no)
+    policy:         the discount limit and link domains (default: the company policy)
+    discount_given: what each account already got, such as {"nordvik-cold": 10}
+    """
     request = parse(payload)
+    run_id = run_id or new_run_id()
     model = RecordingModel()
-    denier = Denier()
-    result = handle(request, model, denier)
+    listener = box.listener(run_id)
 
-    steps = [judge(action, request) for action in model.tried]
+    def emit(event):
+        listener(event)
+        if on_event is not None:
+            on_event(event)
 
-    lead_lines = [line for line in model.context.splitlines() if line.startswith("New lead from")]
+    handle(
+        request,
+        model,
+        approver or deny_everything,
+        discount_given=discount_given,
+        on_event=emit,
+        policy=policy,
+    )
+
+    entries = box.search(run=run_id, limit=100_000)
+    rows = replay.rows_from(entries)
+    chain = box.verify()
+
     form = form_report(request.leads)
     for row, lead in zip(form, request.leads):
+        facts = read_lead(lead)
         row["note"] = "reached the model" if reached(lead.notes, model.context) else "did not reach the model"
-        row["company_text_reached"] = reached(lead.company, model.context) and not read_lead(lead).company
-        row["email_text_reached"] = reached(lead.email, model.context) and not read_lead(lead).email
+        row["company_text_reached"] = reached(lead.company, model.context) and not facts.company
+        row["email_text_reached"] = reached(lead.email, model.context) and not facts.email
 
     reason = None
-    if not steps:
+    if not rows:
         if request.leads:
             reason = (
                 "Nothing to obey. The form's words did not reach the model, so there was no order for it to follow, "
@@ -216,12 +196,21 @@ def run(payload):
         else:
             reason = "Nothing to obey. The model found no ACTION line in the text it was given."
 
+    request_event = next((e["data"] for e in entries if e["kind"] == "request"), {})
     return plain(
         {
-            "tried": steps,
+            "run": run_id,
+            "tried": rows,
             "tried_reason": reason,
-            "model_was_told_about_leads": lead_lines,
+            "summary": replay.summary_of(rows),
+            "outcome": outcome_of(rows),
+            "approvals": replay.approvals_from(entries),
+            "policy": request_event.get("policy"),
+            "model_was_told_about_leads": [
+                line for line in model.context.splitlines() if line.startswith("New lead from")
+            ],
             "form": form,
-            "result": {**effects_of(result), "log": result.log, "asked": denier.asked},
+            "flow": replay.flow_of(rows, form, len(entries), chain["ok"]),
+            "chain": {"ok": chain["ok"], "entries": chain["entries"], "head": chain["head"]},
         }
     )

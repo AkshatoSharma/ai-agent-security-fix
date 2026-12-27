@@ -1,3 +1,3 @@
-from .server import main
+from console.server import main
 
 main()

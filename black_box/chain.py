@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -77,6 +78,8 @@ def redact(value):
         }
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)  # NaN and infinity are not valid JSON
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return redact_text(str(value))

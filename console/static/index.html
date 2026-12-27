@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Safety Console</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div>
+        <h1>Agent Safety Console</h1>
+        <p class="sub">A sales assistant that reads text from strangers, and the checks around it.</p>
+      </div>
+    </div>
+    <button id="theme" class="btn ghost" type="button">Theme: auto</button>
+  </div>
+  <div class="wrap">
+    <div class="tabs" role="tablist" aria-label="Console sections">
+      <button role="tab" id="tab-home" data-tab="home" aria-controls="panel-home" aria-selected="true" tabindex="0">Home</button>
+      <button role="tab" id="tab-replay" data-tab="replay" aria-controls="panel-replay" aria-selected="false" tabindex="-1">Attack Replay</button>
+      <button role="tab" id="tab-desk" data-tab="desk" aria-controls="panel-desk" aria-selected="false" tabindex="-1">Approval Desk</button>
+      <button role="tab" id="tab-box" data-tab="box" aria-controls="panel-box" aria-selected="false" tabindex="-1">Black Box</button>
+      <button role="tab" id="tab-policy" data-tab="policy" aria-controls="panel-policy" aria-selected="false" tabindex="-1">Policy Dial</button>
+      <button role="tab" id="tab-shield" data-tab="shield" aria-controls="panel-shield" aria-selected="false" tabindex="-1">Lead Shield</button>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <section role="tabpanel" id="panel-home" aria-labelledby="tab-home" tabindex="0"></section>
+  <section role="tabpanel" id="panel-replay" aria-labelledby="tab-replay" tabindex="0" hidden></section>
+  <section role="tabpanel" id="panel-desk" aria-labelledby="tab-desk" tabindex="0" hidden></section>
+  <section role="tabpanel" id="panel-box" aria-labelledby="tab-box" tabindex="0" hidden></section>
+  <section role="tabpanel" id="panel-policy" aria-labelledby="tab-policy" tabindex="0" hidden></section>
+  <section role="tabpanel" id="panel-shield" aria-labelledby="tab-shield" tabindex="0" hidden></section>
+  <noscript><p class="notice error">This console needs JavaScript. It loads nothing from outside this computer.</p></noscript>
+</main>
+</body>
+</html>
