@@ -73,9 +73,14 @@ def redact(value):
     if isinstance(value, str):
         return redact_text(value)
     if isinstance(value, dict):
-        return {
-            str(k): (HIDDEN if str(k) in SECRET_KEYS else redact(v)) for k, v in value.items()
-        }
+        clean = {}
+        for k, v in value.items():
+            name = base = redact_text(str(k))  # a field name can hold a deal number too
+            count = 2
+            while name in clean:  # two hidden names must not overwrite each other
+                name, count = f"{base} {count}", count + 1
+            clean[name] = HIDDEN if str(k) in SECRET_KEYS else redact(v)
+        return clean
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
     if isinstance(value, float) and not math.isfinite(value):

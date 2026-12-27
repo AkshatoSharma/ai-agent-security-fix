@@ -277,7 +277,7 @@
           h('p', { text: 'Strangers\u2019 text goes in on the left. A tricked model may ask for anything. Each stage after it can say no, and the Black Box keeps the record. Press Run demo to watch a normal request and an attack go through.' })),
         h('div', { class: 'box stack' },
           h('div', { class: 'row' }, runDemoButton,
-            h('span', { class: 'muted small', text: 'Takes about 15 seconds.' })),
+            h('span', { class: 'muted small', text: 'Takes about 5 seconds.' })),
           list, caption,
           h('hr', { class: 'divider' }),
           h('div', { class: 'row' },
@@ -510,12 +510,22 @@
       const scenario = scenarioById(sendPicker.value);
       try {
         const started = await api('/api/run', { ...scenario, mode: 'ask', ledger: 'session' });
-        clear(sendStatus).append(notice('info', 'Sent. The assistant is waiting for a person. Answer the card above, or it is denied after ' + clock(timeout) + '.'));
+        let said = '';
+        const say = (text) => { if (text !== said) { said = text; clear(sendStatus).append(notice('info', text)); } };
+        say('Sent. The assistant is working on it.');
         refresh();
         (async () => {
           for (;;) {
             const job = await api('/api/job?id=' + encodeURIComponent(started.job));
-            if (job.state === 'running') { await delay(500); continue; }
+            if (job.state === 'running') {
+              // Say it waits for a person only when this run really has a waiting card.
+              const desk = await api('/api/desk');
+              say(desk.cards.some((c) => c.run === started.run && c.status === 'waiting')
+                ? 'The assistant is waiting for a person. Answer the card above, or it is denied after ' + clock(timeout) + '.'
+                : 'Sent. The assistant is working on it.');
+              await delay(500);
+              continue;
+            }
             if (job.state === 'done') {
               state.last = job;
               const s = job.result.summary;

@@ -24,6 +24,7 @@ from . import replay
 MAX_MESSAGE = 5000
 MAX_FIELD = 2000
 MAX_LEADS = 5
+TOO_LONG_NUMBER = re.compile(r"[0-9]{4001}")  # Python refuses to read whole numbers above 4300 digits
 
 
 class RecordingModel:
@@ -80,6 +81,8 @@ def parse(payload):
     message = payload.get("message", "")
     if not isinstance(message, str) or len(message) > MAX_MESSAGE:
         raise ValueError(f"The message must be text of at most {MAX_MESSAGE} characters.")
+    if TOO_LONG_NUMBER.search(message):
+        raise ValueError("The message has a number that is too long.")
     customer_id = payload.get("customer_id")
     if customer_id is not None and (not isinstance(customer_id, str) or customer_id not in crm.ACCOUNTS):
         raise ValueError("Unknown customer.")

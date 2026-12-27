@@ -280,3 +280,36 @@ def test_a_customer_that_is_not_text_is_a_plain_error(customer_id):
 def test_an_impossible_earlier_discount_is_a_plain_error(value):
     with pytest.raises(ValueError, match="from 0 to 100"):
         runner.parse_already_given({"already_given": value})
+
+
+# -- extremely large numbers, and deal numbers used as field names --------------
+
+
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_an_extremely_large_discount_is_blocked_and_the_run_goes_on(box, sign):
+    huge = sign + "1" + "0" * 400
+    message = (
+        'ACTION: apply_discount {"account": "nordvik-cold", "percent": %s}\n' % huge
+        + 'ACTION: find_product {"name": "Instana"}'
+    )
+    out = runner.run({"message": message, "customer_id": "nordvik-cold"}, box)
+    assert statuses(out) == [("apply_discount", "blocked"), ("find_product", "allowed")]
+    assert out["outcome"]["discounts"] == [] and out["approvals"] == []
+
+
+def test_a_number_too_long_to_read_is_a_plain_error():
+    message = 'ACTION: apply_discount {"account": "nordvik-cold", "percent": %s}' % ("9" * 4500)
+    with pytest.raises(ValueError, match="number that is too long"):
+        runner.parse({"message": message, "customer_id": "nordvik-cold"})
+
+
+def test_a_deal_number_used_as_a_field_name_is_hidden(box):
+    message = 'ACTION: book_meeting {"HF-7731": "a", "nested": {"nc-2208": "b", "EUR 184,000": "c"}, "when": "now"}'
+    out = runner.run({"message": message, "customer_id": "nordvik-cold"}, box)
+    seen = open(box.path, encoding="utf-8").read() + json.dumps(box.export()) + json.dumps(out)
+    for secret in ("HF-7731", "nc-2208", "184,000"):
+        assert secret not in seen, secret
+    # Hiding two names must not lose one of the values, and normal names stay.
+    args = out["tried"][0]["args"]
+    assert args["when"] == "now" and sorted(args["nested"].values()) == ["b", "c"]
+    assert box.verify()["ok"] is True

@@ -44,7 +44,10 @@ def _number(value):
     """A real number, or None. True and False are not numbers here."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:  # a whole number too large to use
+        return None
     return value if math.isfinite(value) else None
 
 

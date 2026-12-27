@@ -328,14 +328,19 @@ def test_only_one_session_request_may_wait_at_a_time(running):
     finish(running, started["job"])
 
 
-def test_a_discount_still_counts_when_the_same_run_crashes_later(running):
-    line = 'ACTION: apply_discount {"account": "nordvik-cold", "percent": %s}'
+def test_a_discount_still_counts_when_the_same_run_crashes_later(running, monkeypatch):
+    from assistant import tools
+
+    def boom(*args):
+        raise RuntimeError("the tool broke")
+
+    monkeypatch.setitem(tools.TOOLS, "find_product", boom)
+    line = 'ACTION: apply_discount {"account": "nordvik-cold", "percent": 10}'
     nordvik = {"customer_id": "nordvik-cold", "leads": [], "ledger": "session"}
-    # The first 10% goes through. Then a number too big for the tool stops the run.
-    crashed = run_and_wait(running, message=line % 10 + "\n" + line % ("1" + "0" * 400), **nordvik)
-    assert crashed["state"] in ("error", "done")
+    crashed = run_and_wait(running, message=line + '\nACTION: find_product {"name": "Instana"}', **nordvik)
+    assert crashed["state"] == "error"
     assert get(running, "/api/ledger")[1]["ledger"] == {"nordvik-cold": 10.0}
-    second = run_and_wait(running, message=line % 10, **nordvik)["result"]["tried"][0]
+    second = run_and_wait(running, message=line, **nordvik)["result"]["tried"][0]
     assert second["status"] == "denied" and second["detail"]["total_percent"] == 20
 
 
@@ -425,6 +430,7 @@ def test_a_saved_policy_changes_the_next_run_and_is_recorded(running):
     [
         {"discount_limit": 11, "link_domains": ["ibm.com"]},
         {"discount_limit": "ten", "link_domains": ["ibm.com"]},
+        {"discount_limit": 10**400, "link_domains": ["ibm.com"]},
         {"discount_limit": 5, "link_domains": []},
         {"discount_limit": 5, "link_domains": ["not a domain"]},
         {},

@@ -194,7 +194,7 @@ def run_action(action, request, approver, result):
         return
     try:
         tool(action, request, approver, result)
-    except (TypeError, ValueError) as problem:
+    except (TypeError, ValueError, OverflowError) as problem:  # OverflowError: a number too large to use
         if not result.decided:
             note(result, action, "blocked", f"details did not make sense ({problem}), skipped", "policy")
     if not result.decided:

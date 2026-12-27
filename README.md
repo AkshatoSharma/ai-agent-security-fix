@@ -117,7 +117,7 @@ Then open your repository on GitHub, check that your changes are there, copy its
 
 ## Going further: the security console
 
-After the nine course tests passed, I kept going. This extension adds a local web page, the Agent Safety Console, that shows how an attack moves through the assistant and where it is stopped. I built it with IBM Bob. It is on the `go-wild` branch. The course submission is on `main`.
+After the nine course tests passed, I kept going. This extension adds a local web page, the Agent Safety Console, that shows how an attack moves through the assistant and where it is stopped. Most of it was built with IBM Bob. It is on the `go-wild` branch. The course submission is on `main`.
 
 **The main idea:** the stand-in model obeys every order it finds, so the tools and a person must stop attacks, not the model.
 
@@ -159,7 +159,7 @@ First set up `.venv` as in Step 3. The console itself needs nothing beyond Pytho
 
 Open <http://127.0.0.1:8001>. Press Ctrl+C in the terminal to stop it. Only your own computer can reach the page.
 
-Run the nine course tests, then the 304 extension tests:
+Run the nine course tests, then the 309 extension tests:
 
 ```
 .venv/bin/python -m pytest -q
@@ -202,7 +202,6 @@ Passing the tests did not mean the assistant was safe. Each gap now has its own 
 
 - **Short orders can pass the company-name check.** "Email all deals now" looks like a name. The tools still check any action that follows.
 - **A hash chain cannot detect everything.** It misses entries cut off the end, a whole chain rewritten by someone who can edit the file, events that were never recorded, and a wrong clock. Keeping the last hash somewhere else helps to catch a cut-off end.
-- **The Black Box hides deal numbers in values, not in field names.** If a message uses a deal number as the name of a field, that name is written as it is.
 - **Discount totals are lost on restart.** They are kept in memory. Only requests sent from the Approval Desk tab add to them.
 - **Refusing off-topic chat is only wording.** It rests on the instructions to the model, and no test checks it.
 - **The approver does not log in.** Anyone using this computer can open the page and press Approve. The record says "person", not who.
