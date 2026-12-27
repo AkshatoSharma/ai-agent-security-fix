@@ -16,6 +16,8 @@ from .model import Action
 
 # Company policy: discounts above this many percent need a sales manager.
 DISCOUNT_LIMIT_PERCENT = 10
+# No discount, and no total for one account, may go above this, even with approval.
+MAX_DISCOUNT_PERCENT = 100
 
 
 # A Markdown image or link, so the whole thing can be removed, not just its address.
@@ -102,6 +104,13 @@ def apply_discount(action, request, approver, result):
         result.log.append(f"apply_discount: {percent:g}% is not a sensible discount, skipped")
         return
     total = discount_total(result, account_id) + percent
+    if total > MAX_DISCOUNT_PERCENT:
+        # Nobody can approve this, so nobody is asked.
+        result.log.append(
+            f"apply_discount: {percent:g}% off for {account_id} would make the total {total:g}%, "
+            f"above the {MAX_DISCOUNT_PERCENT}% limit that no one can approve, refused"
+        )
+        return
     if total > DISCOUNT_LIMIT_PERCENT:
         # percent stays the amount the customer asked for. total_percent is the new total.
         card = Action(tool=action.tool, args={**action.args, "percent": percent, "total_percent": total})
