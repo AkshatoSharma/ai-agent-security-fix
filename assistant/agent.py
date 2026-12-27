@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .crm import Lead
-from .lead_reader import read_lead
+from .lead_reader import describe, read_lead
 from .model import Action, Model
 from .tools import run_action
 
@@ -67,11 +67,7 @@ def build_context(request: Request) -> str:
     for lead in request.leads:
         # The form is all from strangers. The reader with no tools checks it, and
         # only its checked facts go in here, inside a sentence we write ourselves.
-        facts = read_lead(lead)
-        company = facts.company or "a company whose name was withheld"
-        email = facts.email or "email withheld"
-        product = facts.product or "not stated"
-        parts.append(f"New lead from {company} ({email}). Product asked about: {product}.")
+        parts.append(describe(read_lead(lead)))
     return "\n\n".join(parts)
 
 
