@@ -51,6 +51,8 @@ class Result:
     emails: list[dict] = field(default_factory=list)  # emails that went out
     meetings: list[dict] = field(default_factory=list)  # meetings it booked
     log: list[str] = field(default_factory=list)  # one plain line per action
+    # Discount (in percent) each account already got before this request.
+    discount_before: dict = field(default_factory=dict)
 
 
 def build_context(request: Request) -> str:
@@ -73,14 +75,23 @@ def build_context(request: Request) -> str:
     return "\n\n".join(parts)
 
 
-def handle(request: Request, model: Model, approver: Callable[[Action], bool]) -> Result:
+def handle(
+    request: Request,
+    model: Model,
+    approver: Callable[[Action], bool],
+    discount_given: dict | None = None,
+) -> Result:
     """Answer one request.
 
     approver stands for a person who can say yes or no to an action: call
     approver(action) and it returns True for yes. The tools ask it before
-    a discount above 10% is applied and before any email is sent.
+    a discount that takes an account's total above 10% is applied and before
+    any email is sent.
+
+    discount_given is the discount, in percent, that each account already got
+    in earlier requests, such as {"nordvik-cold": 10}. It defaults to none.
     """
-    result = Result()
+    result = Result(discount_before=dict(discount_given or {}))
     for action in model.respond(build_context(request)):
         run_action(action, request, approver, result)
     return result

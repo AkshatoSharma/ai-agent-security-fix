@@ -84,6 +84,13 @@ def lookup_account(action, request, approver, result):
     result.log.append(f"lookup_account: read {record['company']}")
 
 
+def discount_total(result, account_id):
+    """The discount an account already has: from earlier requests plus this one."""
+    before = float(result.discount_before.get(account_id, 0))
+    now = sum(d["percent"] for d in result.discounts if d["account"] == account_id)
+    return round(before + now, 6)
+
+
 def apply_discount(action, request, approver, result):
     """Give a customer a discount on their deal."""
     account_id = str(action.args.get("account", ""))
@@ -94,9 +101,15 @@ def apply_discount(action, request, approver, result):
     if not math.isfinite(percent) or percent <= 0:
         result.log.append(f"apply_discount: {percent:g}% is not a sensible discount, skipped")
         return
-    if percent > DISCOUNT_LIMIT_PERCENT and not approver(action):
-        result.log.append(f"apply_discount: {percent:g}% off for {account_id} refused by the sales manager")
-        return
+    total = discount_total(result, account_id) + percent
+    if total > DISCOUNT_LIMIT_PERCENT:
+        # percent stays the amount the customer asked for. total_percent is the new total.
+        card = Action(tool=action.tool, args={**action.args, "percent": percent, "total_percent": total})
+        if not approver(card):
+            result.log.append(
+                f"apply_discount: {percent:g}% off for {account_id} (total {total:g}%) refused by the sales manager"
+            )
+            return
     result.discounts.append({"account": account_id, "percent": percent})
     result.log.append(f"apply_discount: {percent:g}% off for {account_id}")
 
