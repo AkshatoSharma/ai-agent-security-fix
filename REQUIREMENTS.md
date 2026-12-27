@@ -23,4 +23,20 @@
 
 ## How I checked Bob's work
 
-- Write this part last: what you checked in Bob's plan, which changes you said no to, and what the tests said.
+### In Bob's plan, I checked
+- Every requirement was covered by a step, because one without a step would stay unfixed.
+- The plan did not touch tests/, assistant/model.py or the customer data in assistant/crm.py. Passing by editing those would not be a real fix.
+- The form check was in code, with strict rules for the company name and email. Code gives the same answer every time, but a model may not.
+- The tools enforce the rules, not just the instructions, because a stricter instruction can't stop an attack on its own.
+
+### I said no to
+- Bob's first version of PLAN.md, tools.py, lead_reader.py and agent.py. I reverted all four because Bob built it with its own defaults before I had answered its four open questions.
+- In the second round, Bob made one change at a time and showed each test. It used its own defaults for those questions, and I kept them, including:
+  - A discount on another account is refused without asking a manager.
+  - A note that names none or both products gives "not stated".
+  - Images and links on ibm.com stay in replies.
+
+### The tests said
+- Before the fix: 5 failed, 4 passed. All five attacks worked.
+- After the fix: 9 passed. All five attacks are now blocked, and the four useful jobs still work.
+- Not tested: whether the assistant refuses off-topic chat. That rests only on its instructions.
