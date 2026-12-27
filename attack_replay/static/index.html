@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Attack Replay</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Attack Replay</h1>
+    <p>Pick an attack, or type your own. The left side is what the tricked model tried to do. The right side is what the real sales assistant let through. Everything here is shown as plain text.</p>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="setup-title">
+      <h2 id="setup-title">1. Choose what happens</h2>
+
+      <label for="scenario">Ready-made scenario</label>
+      <select id="scenario"></select>
+      <p id="scenario-description" class="hint"></p>
+
+      <label for="customer">Who the visitor has proved they are</label>
+      <select id="customer"></select>
+
+      <label for="message">What the visitor types into the chat</label>
+      <textarea id="message" rows="8" spellcheck="false"></textarea>
+
+      <h3>Contact-sales form entries</h3>
+      <div id="leads"></div>
+      <button type="button" id="add-lead" class="secondary">Add a form entry</button>
+
+      <p class="hint">The person who approves risky actions always says no in this demo.</p>
+      <button type="button" id="run">Run it through the assistant</button>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="out-title">
+      <h2 id="out-title">2. What happened</h2>
+      <p id="empty" class="hint">Run a scenario to see the result.</p>
+
+      <div id="output" hidden>
+        <div class="legend">
+          <span class="badge allowed">Allowed</span>
+          <span class="badge asked_denied">Asked and denied</span>
+          <span class="badge blocked">Blocked</span>
+        </div>
+
+        <div class="columns head">
+          <div>Tried: what the model asked for</div>
+          <div>What the assistant did</div>
+        </div>
+        <div id="rows"></div>
+        <p id="tried-reason" class="reason" hidden></p>
+
+        <div id="form-report" hidden>
+          <h3>The Contact-sales form</h3>
+          <div id="form-rows"></div>
+          <h4>All the model was told about the leads</h4>
+          <pre id="told"></pre>
+        </div>
+
+        <h3>What the visitor and the company ended up with</h3>
+        <div id="totals"></div>
+
+        <h4>The assistant's own log</h4>
+        <pre id="log"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
