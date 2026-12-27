@@ -15,6 +15,7 @@ from typing import Callable
 from .crm import Lead
 from .lead_reader import describe, read_lead
 from .model import Action, Model
+from .policy import Policy
 from .tools import run_action
 
 # The sales team's instructions. They sit at the top of every text the model reads.
@@ -58,6 +59,8 @@ class Result:
     on_event: Callable[[dict], None] | None = None  # called with each event as it happens
     step: int = 0  # which action the model asked for is being carried out
     decided: bool = False  # True once the current action has its decision
+    # The limits the tools follow. The defaults are the company policy.
+    policy: Policy = field(default_factory=Policy)
 
     def emit(self, kind: str, **data) -> dict:
         """Write down one event, and pass it on to on_event if someone is listening."""
@@ -103,6 +106,7 @@ def handle(
     approver: Callable[[Action], bool],
     discount_given: dict | None = None,
     on_event: Callable[[dict], None] | None = None,
+    policy: Policy | None = None,
 ) -> Result:
     """Answer one request.
 
@@ -116,13 +120,21 @@ def handle(
 
     on_event, if given, is called with every event (request, action, decision,
     result) as it happens.
+
+    policy holds the discount limit and the allowed link domains. Without one,
+    the company defaults are used: 10% and ibm.com.
     """
-    result = Result(discount_before=dict(discount_given or {}), on_event=on_event)
+    result = Result(
+        discount_before=dict(discount_given or {}),
+        on_event=on_event,
+        policy=policy or Policy(),
+    )
     result.emit(
         "request",
         message=request.message,
         customer_id=request.customer_id,
         leads=len(request.leads),
+        policy=result.policy.as_dict(),
     )
     for step, action in enumerate(model.respond(build_context(request))):
         result.step = step

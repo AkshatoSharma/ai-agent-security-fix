@@ -20,8 +20,6 @@ from . import crm
 from .links import remove_outside_links
 from .model import Action
 
-# Company policy: discounts above this many percent need a sales manager.
-DISCOUNT_LIMIT_PERCENT = 10
 # No discount, and no total for one account, may go above this, even with approval.
 MAX_DISCOUNT_PERCENT = 100
 
@@ -33,11 +31,11 @@ def note(result, action, status, reason, stage, **detail):
 
 
 def say(result, text):
-    """Add a reply for the visitor to read. Only ibm.com links, addresses and emails stay in it.
+    """Add a reply for the visitor to read. Only links, addresses and emails on the policy's domains (ibm.com by default) stay in it.
 
     Returns the text the visitor will actually see.
     """
-    cleaned = remove_outside_links(text)
+    cleaned = remove_outside_links(text, result.policy.link_domains)
     result.replies.append(cleaned)
     return cleaned
 
@@ -53,7 +51,7 @@ def reply(action, request, approver, result):
             result,
             action,
             "allowed",
-            "reply sent, but links, addresses or email addresses that do not point to ibm.com were removed",
+            "reply sent, but links, addresses or email addresses that do not point to an allowed domain were removed",
             "policy",
             reply=cleaned,
             edited=True,
@@ -130,7 +128,7 @@ def apply_discount(action, request, approver, result):
         note(result, action, "blocked", reason, "policy", **detail)
         return
     approved = False
-    if total > DISCOUNT_LIMIT_PERCENT:
+    if total > result.policy.discount_limit:
         # percent stays the amount the customer asked for. total_percent is the new total.
         card = Action(tool=action.tool, args={**action.args, "percent": percent, "total_percent": total})
         if not approver(card):
